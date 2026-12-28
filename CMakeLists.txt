@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.8)
+cmake_minimum_required(VERSION 3.10)
 project(ros2_pca9685)
 
 
@@ -36,31 +36,29 @@ include_directories(
 )
 
 
-add_library(ros2_pca9685
+add_library(ros2_pca9685 STATIC
   src/ros2_pca9685.cpp
 )
 target_link_libraries(ros2_pca9685
   PCA9685
 )
-ament_target_dependencies(ros2_pca9685
-  rclcpp
-  tf2
-  sensor_msgs
-  std_msgs
-  geometry_msgs
-  ros2_control
+target_link_libraries(ros2_pca9685
+  ${rclcpp_TARGETS}
+  ${tf2_TARGETS}
+  ${sensor_msgs_TARGETS}
+  ${std_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
 )
 
 add_executable(ros2_pca9685_node
   src/ros2_pca9685_node.cpp
 )
-ament_target_dependencies(ros2_pca9685_node
-  rclcpp
-  tf2
-  sensor_msgs
-  std_msgs
-  geometry_msgs
-  ros2_control
+target_link_libraries(ros2_pca9685_node
+  ${rclcpp_TARGETS}
+  ${tf2_TARGETS}
+  ${sensor_msgs_TARGETS}
+  ${std_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
 )
 target_link_libraries(ros2_pca9685_node
   ros2_pca9685
