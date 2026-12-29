@@ -9,6 +9,12 @@
     - Type: Float
     - Unit: Hertz
     - Description: Defines the frequency of PWM signal
+- `command_timeout`:
+    - Optional: True
+    - Default: 0.0, which keeps the last command forever
+    - Type: Float
+    - Unit: Seconds
+    - Description: Deadman switch, since version 0.1.0. When a channel gets no command for this long, it moves to the center of its pulse duration, until the next command. With 0.5, commands must arrive faster than 2 Hz. Checked every 0.1 seconds
 - `channels`:
     - Optional: False
     - Default: []
@@ -37,6 +43,12 @@
     - Unit: Milliseconds
     - Default: `(channel.{channel_name}.pwm_topic.max + channel.{channel_name}.pwm_topic.min) / 2`
     - Description: Center pulse duration.
+- `channel.{channel_name}.command_timeout`
+    - Type: Float
+    - Optional: True
+    - Unit: Seconds
+    - Default: `command_timeout`
+    - Description: The same for one channel. For example, 0.0 lets a servo hold its position while the motors stop
 - `channel.{channel_name}.scaled_topic`
     - Type: String, ROS2 Topic name
     - Description: Subscriber for scaled signal with interface type `std_msgs/msg/Float32`. Accepts in scaled control inputs limited by `channel.{channel_name}.scale.{min,max}`

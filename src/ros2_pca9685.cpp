@@ -1,5 +1,7 @@
 #include "ros2_pca9685/ros2_pca9685.hpp"
 
+#include <algorithm>
+
 PWMDriver::PWMDriver() :
     Node("cybership_servos",
         rclcpp::NodeOptions()
@@ -20,36 +22,46 @@ PWMDriver::PWMDriver() :
     }
 
     for(auto & channel_config : m_channel_configs){
-        auto pwm_callback = std::bind(
-            &PWMDriver::f_pwm_callback,
-            this,
-            std::placeholders::_1,
-            &channel_config);
-        auto pwm_sub = this->create_subscription<std_msgs::msg::Float32>(
-            channel_config.pwm_topic_name, 1, [pwm_callback, channel_config](const std_msgs::msg::Float32::SharedPtr msg){
-                pwm_callback(msg, &channel_config);
+        // m_channel_configs does not change any more, so the pointer stays valid
+        auto config = &channel_config;
+        m_subs.push_back(this->create_subscription<std_msgs::msg::Float32>(
+            config->pwm_topic_name, 1, [this, config](const std_msgs::msg::Float32::SharedPtr msg){
+                f_pwm_callback(msg, config);
             }
-        );
-        m_subs.push_back(pwm_sub);
-
-        auto scaled_callback = std::bind(
-            &PWMDriver::f_scaled_callback,
-            this,
-            std::placeholders::_1,
-            &channel_config);
-        auto scaled_sub = this->create_subscription<std_msgs::msg::Float32>(
-            channel_config.scaled_topic_name, 1, [scaled_callback, channel_config](const std_msgs::msg::Float32::SharedPtr msg){
-                scaled_callback(msg, &channel_config);
+        ));
+        m_subs.push_back(this->create_subscription<std_msgs::msg::Float32>(
+            config->scaled_topic_name, 1, [this, config](const std_msgs::msg::Float32::SharedPtr msg){
+                f_scaled_callback(msg, config);
             }
-        );
-        m_subs.push_back(scaled_sub);
+        ));
+    }
 
+    bool has_timeout = std::any_of(m_channel_configs.begin(), m_channel_configs.end(),
+        [](const ChannelConfig & config){ return config.command_timeout.count() > 0.0; });
+    if (has_timeout) {
+        m_timer = this->create_wall_timer(
+            std::chrono::milliseconds(100), std::bind(&PWMDriver::timer_callback, this));
     }
 }
 
 void PWMDriver::timer_callback()
 {
-    RCLCPP_INFO(this->get_logger(), "Timer callback");
+    auto now = std::chrono::steady_clock::now();
+    for (auto & channel_config : m_channel_configs) {
+        if (channel_config.command_timeout.count() <= 0.0 || !channel_config.has_command
+            || now - channel_config.last_command <= channel_config.command_timeout) {
+            continue;
+        }
+        RCLCPP_WARN(this->get_logger(), "No command on channel %d for %.1f s, moving it to its center",
+            channel_config.channel, channel_config.command_timeout.count());
+        // On failure the flag stays set, and it is tried again
+        try {
+            this->f_init_servo(&channel_config);
+            channel_config.has_command = false;
+        } catch (std::system_error & e) {
+            RCLCPP_ERROR(this->get_logger(), "Error setting PWM: %s", e.what());
+        }
+    }
 }
 
 void PWMDriver::f_pwm_callback(const std_msgs::msg::Float32::SharedPtr msg, ChannelConfig * channel_config)
@@ -75,13 +87,17 @@ void PWMDriver::f_scaled_callback(const std_msgs::msg::Float32::SharedPtr msg, C
     this->f_filtered_cmd(channel_config, value);
 }
 
-void PWMDriver::f_filtered_cmd(const ChannelConfig * channel_config, float value)
+void PWMDriver::f_filtered_cmd(ChannelConfig * channel_config, float value)
 {
     if(channel_config->channel < 0){
         // Print an error message and return
         RCLCPP_ERROR(this->get_logger(), "Channel not set for %s", channel_config->channel_name.c_str());
         return;
     }
+
+    channel_config->last_command = std::chrono::steady_clock::now();
+    channel_config->has_command = true;
+
     if(value < channel_config->pulse_min){
         value = channel_config->pulse_min;
     } else if(value > channel_config->pulse_max){
@@ -108,6 +124,9 @@ void PWMDriver::f_param_digest()
         channel_names.insert(channel_name);
     }
 
+    double default_timeout;
+    this->get_parameter_or<double>("command_timeout", default_timeout, 0.0);
+
     for(auto & channel_name : channel_names){
 
         ChannelConfig channel_config;
@@ -123,6 +142,10 @@ void PWMDriver::f_param_digest()
         this->get_parameter_or<float>("channels." + channel_name + ".pulse_duration.center", channel_config.pulse_center, (channel_config.pulse_min + channel_config.pulse_max) / 2.0);
         this->get_parameter_or<float>("channels." + channel_name + ".scale.center", channel_config.scale_center, (channel_config.scale_min + channel_config.scale_max) / 2.0);
 
+
+        double command_timeout;
+        this->get_parameter_or<double>("channels." + channel_name + ".command_timeout", command_timeout, default_timeout);
+        channel_config.command_timeout = std::chrono::duration<double>(command_timeout);
 
         m_channel_configs.push_back(channel_config);
     }

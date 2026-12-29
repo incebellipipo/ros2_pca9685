@@ -1,5 +1,6 @@
 #pragma once
 
+#include "chrono"
 #include "memory"
 #include "map"
 #include "string"
@@ -21,7 +22,10 @@ private:
         rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr
     > m_subs;
 
+    // Moves channels whose commands stopped to their center
     void timer_callback();
+
+    rclcpp::TimerBase::SharedPtr m_timer;
 
     struct ChannelConfig {
         int channel;
@@ -34,6 +38,10 @@ private:
         float scale_min;
         float scale_max;
         float scale_center;
+        // Zero to keep the last command forever
+        std::chrono::duration<double> command_timeout{0.0};
+        std::chrono::steady_clock::time_point last_command;
+        bool has_command = false;
     };
 
     std::vector<ChannelConfig> m_channel_configs;
@@ -44,7 +52,7 @@ private:
 
     void f_init_servo(const ChannelConfig *  channel_config);
 
-    void f_filtered_cmd(const ChannelConfig * channel_config, float value);
+    void f_filtered_cmd(ChannelConfig * channel_config, float value);
 
     void f_pwm_callback(const std_msgs::msg::Float32::SharedPtr msg, ChannelConfig * channel_config);
 
